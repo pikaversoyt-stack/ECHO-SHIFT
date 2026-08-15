@@ -3,12 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>ECHO SHIFT ULTRA - VERSO GAMES</title>
-    
-    <!-- Meta tags para iOS Web App / PWA -->
+    <title>ECHO SHIFT - VERSO GAMES</title>
+
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <link rel="apple-touch-icon" href="https://via.placeholder.com/180/050508/00ffff?text=ECHO">
 
     <style>
         * {
@@ -49,65 +47,12 @@
     canvas.width = width;
     canvas.height = height;
 
-    // --- CONFIGURACIÓN DE FIREBASE ---
-    const FIREBASE_BASE_URL = "https://nene-banko-default-rtdb.firebaseio.com/echoshift_leaderboard";
-
-    // --- AUDIO SINTETIZADO ---
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    let audioCtx = null;
-
-    function initAudio() {
-        if (!audioCtx) audioCtx = new AudioCtx();
-    }
-
-    function playSound(type) {
-        if (!audioCtx) return;
-        try {
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-
-            const now = audioCtx.currentTime;
-
-            if (type === "jump") {
-                osc.type = "sine";
-                osc.frequency.setValueAtTime(300, now);
-                osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
-                gain.gain.setValueAtTime(0.15, now);
-                gain.gain.linearRampToValueAtTime(0.01, now + 0.1);
-                osc.start(now);
-                osc.stop(now + 0.1);
-            } else if (type === "coin") {
-                osc.type = "triangle";
-                osc.frequency.setValueAtTime(523.25, now);
-                osc.frequency.setValueAtTime(659.25, now + 0.08);
-                gain.gain.setValueAtTime(0.2, now);
-                gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
-                osc.start(now);
-                osc.stop(now + 0.2);
-            } else if (type === "powerup") {
-                osc.type = "square";
-                osc.frequency.setValueAtTime(200, now);
-                osc.frequency.exponentialRampToValueAtTime(800, now + 0.25);
-                gain.gain.setValueAtTime(0.15, now);
-                gain.gain.linearRampToValueAtTime(0.01, now + 0.25);
-                osc.start(now);
-                osc.stop(now + 0.25);
-            } else if (type === "gameover") {
-                osc.type = "sawtooth";
-                osc.frequency.setValueAtTime(250, now);
-                osc.frequency.exponentialRampToValueAtTime(60, now + 0.4);
-                gain.gain.setValueAtTime(0.3, now);
-                gain.gain.linearRampToValueAtTime(0.01, now + 0.4);
-                osc.start(now);
-                osc.stop(now + 0.4);
-            }
-        } catch(e) {}
-    }
+    const FIREBASE_BASE_URL = "https://nene-banko-default-rtdb.firebaseio.com/echoshift_users";
 
     // --- ALMACENAMIENTO LOCAL ---
-    let saveData = JSON.parse(localStorage.getItem("verso_echoshift_ultra")) || {
+    let saveData = JSON.parse(localStorage.getItem("verso_echoshift_v2")) || {
+        isLoggedIn: false,
+        playerName: "",
         coins: 0,
         highScore: 0,
         rankedScore: 0,
@@ -115,12 +60,113 @@
         unlockedSkins: ["#00ffff"],
         selectedArena: "CYBER",
         unlockedArenas: ["CYBER"],
-        playerName: "PLAYER_" + Math.floor(Math.random() * 9000 + 1000),
-        lastDailyReward: 0
+        lastDailyReward: 0,
+        audioEnabled: true,
+        stats: { totalGames: 0, totalObstacles: 0, totalCoinsEarned: 0 },
+        quests: { date: "", q1: false, q2: false, q3: false }
     };
 
     function saveGame() {
-        localStorage.setItem("verso_echoshift_ultra", JSON.stringify(saveData));
+        localStorage.setItem("verso_echoshift_v2", JSON.stringify(saveData));
+        if (saveData.isLoggedIn && saveData.playerName) {
+            syncUserDataToFirebase();
+        }
+    }
+
+    // --- MISIONES DIARIAS ---
+    const todayStr = new Date().toDateString();
+    if (saveData.quests.date !== todayStr) {
+        saveData.quests = { date: todayStr, q1: false, q2: false, q3: false };
+        saveGame();
+    }
+
+    // --- AUDIO SINTETIZADO ---
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let musicInterval = null;
+    let musicNote = 0;
+
+    function initAudio() {
+        if (!audioCtx) audioCtx = new AudioCtx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+    }
+
+    function toggleAudio() {
+        saveData.audioEnabled = !saveData.audioEnabled;
+        saveGame();
+        if (!saveData.audioEnabled) stopMusic();
+        else if (gameState === "PLAYING") startMusic();
+    }
+
+    function playSound(type) {
+        if (!saveData.audioEnabled || !audioCtx) return;
+        try {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === "jump") {
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(280, now);
+                osc.frequency.exponentialRampToValueAtTime(580, now + 0.08);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.08);
+                osc.start(now); osc.stop(now + 0.08);
+            } else if (type === "coin") {
+                osc.type = "triangle";
+                osc.frequency.setValueAtTime(523, now);
+                osc.frequency.setValueAtTime(659, now + 0.08);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.18);
+                osc.start(now); osc.stop(now + 0.18);
+            } else if (type === "powerup") {
+                osc.type = "square";
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.exponentialRampToValueAtTime(800, now + 0.2);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now); osc.stop(now + 0.2);
+            } else if (type === "gameover") {
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.35);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.35);
+                osc.start(now); osc.stop(now + 0.35);
+            }
+        } catch(e) {}
+    }
+
+    function startMusic() {
+        if (!saveData.audioEnabled || musicInterval) return;
+        initAudio();
+        const bassNotes = [110, 110, 130, 110, 146, 130, 98, 110];
+        musicNote = 0;
+        musicInterval = setInterval(() => {
+            if (!saveData.audioEnabled || !audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(bassNotes[musicNote % bassNotes.length], audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.02, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.18);
+                musicNote++;
+            } catch(e) {}
+        }, 220);
+    }
+
+    function stopMusic() {
+        if (musicInterval) {
+            clearInterval(musicInterval);
+            musicInterval = null;
+        }
     }
 
     const ARENAS = {
@@ -130,58 +176,199 @@
     };
 
     const SKINS = [
-        { color: "#00ffff", name: "NEÓN CIAN", cost: 0 },
-        { color: "#ff00ff", name: "MAGENTA", cost: 20 },
-        { color: "#ffff00", name: "AMARILLO", cost: 40 },
-        { color: "#00ff88", name: "ESMERALDA", cost: 75 },
-        { color: "#ffaa00", name: "FUEGO NEÓN", cost: 100 },
-        { color: "#ffd700", name: "DORADO VERSO", cost: 200 }
+        { color: "#00ffff", name: "NEÓN CIAN", cost: 0, rarity: "COMÚN" },
+        { color: "#ff00ff", name: "MAGENTA", cost: 20, rarity: "COMÚN" },
+        { color: "#ffff00", name: "AMARILLO", cost: 40, rarity: "RARA" },
+        { color: "#00ff88", name: "ESMERALDA", cost: 75, rarity: "RARA" },
+        { color: "#ffaa00", name: "FUEGO NEÓN", cost: 100, rarity: "ÉPICA" },
+        { color: "#ffd700", name: "DORADO VERSO", cost: 200, rarity: "DORADA" },
+        { color: "GALAXY", name: "🌌 GALAXY LEGEND", cost: 350, rarity: "LEGENDARIA" }
     ];
 
-    let gameState = "MENU"; 
+    let gameState = saveData.isLoggedIn ? "MENU" : "LOGIN_MENU";
     let isRanked = false;
     let score = 0;
     let speed = 4;
     let globalLeaderboard = [];
+    let particles = [];
+    let sessionCoins = 0;
 
     const player = {
-        x: 60,
-        y: height / 2,
-        size: 16,
-        vy: 0,
-        direction: 1,
-        shield: false,
-        magnet: 0,
-        slowmo: 0
+        x: 60, y: height / 2, size: 16, vy: 0, direction: 1,
+        shield: false, magnet: 0, slowmo: 0
     };
 
     let obstacles = [];
     let powerups = [];
     const gapSize = 130;
 
-    function getRankName(pts) {
-        if (pts >= 150) return "👑 LEYENDA";
-        if (pts >= 100) return "💎 DIAMANTE";
-        if (pts >= 50) return "🥇 ORO";
-        if (pts >= 25) return "🥈 PLATA";
-        return "🥉 BRONCE";
+    function createExplosion(x, y, color) {
+        for (let i = 0; i < 25; i++) {
+            particles.push({
+                x: x, y: y,
+                vx: (Math.random() - 0.5) * 10,
+                vy: (Math.random() - 0.5) * 10,
+                size: Math.random() * 5 + 2,
+                color: color === "GALAXY" ? `hsl(${Math.random() * 360}, 100%, 50%)` : color,
+                life: 1.0
+            });
+        }
     }
 
-    function changePlayerName() {
-        const newName = prompt("Ingresa tu apodo (máx 12 caracteres):", saveData.playerName);
-        if (newName && newName.trim() !== "") {
-            saveData.playerName = newName.trim().substring(0, 12).toUpperCase();
-            saveGame();
-            if (saveData.rankedScore > 0) {
-                postScoreToFirebase(saveData.playerName, saveData.rankedScore);
-            }
+    // --- SISTEMA DE AUTENTICACIÓN Y DUPLICADOS ---
+    function sanitizeName(name) {
+        return name.trim().toUpperCase().replace(/[\.\#\$\[\]\/]/g, "_");
+    }
+
+    function handleRegister() {
+        const rawName = prompt("Ingresa tu Nombre de Usuario (máx 12 caracteres):");
+        if (!rawName) return;
+        const cleanName = sanitizeName(rawName);
+        if (cleanName.length < 3) {
+            alert("❌ El nombre debe tener al menos 3 caracteres.");
+            return;
         }
+
+        const password = prompt("Crea una contraseña para tu cuenta:");
+        if (!password || password.trim().length < 3) {
+            alert("❌ La contraseña debe tener al menos 3 caracteres.");
+            return;
+        }
+
+        const userUrl = `${FIREBASE_BASE_URL}/${cleanName}.json`;
+
+        fetch(userUrl)
+            .then(res => res.json())
+            .then(existingUser => {
+                if (existingUser) {
+                    alert(`❌ ¡El nombre '${cleanName}' ya está registrado por otro jugador!\nElige otro diferente.`);
+                } else {
+                    const newUser = {
+                        playerName: cleanName,
+                        password: password.trim(),
+                        coins: 0,
+                        highScore: 0,
+                        rankedScore: 0,
+                        selectedSkin: "#00ffff",
+                        unlockedSkins: ["#00ffff"],
+                        selectedArena: "CYBER",
+                        unlockedArenas: ["CYBER"],
+                        stats: { totalGames: 0, totalObstacles: 0, totalCoinsEarned: 0 }
+                    };
+
+                    fetch(userUrl, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(newUser)
+                    }).then(() => {
+                        saveData = { ...saveData, ...newUser, isLoggedIn: true };
+                        saveGame();
+                        alert(`🎉 ¡Cuenta '${cleanName}' creada con éxito!`);
+                        gameState = "MENU";
+                    });
+                }
+            }).catch(() => alert("❌ Error de conexión con la base de datos."));
+    }
+
+    function handleLogin() {
+        const rawName = prompt("Ingresa tu Nombre de Usuario:");
+        if (!rawName) return;
+        const cleanName = sanitizeName(rawName);
+
+        const password = prompt("Ingresa tu Contraseña:");
+        if (!password) return;
+
+        const userUrl = `${FIREBASE_BASE_URL}/${cleanName}.json`;
+
+        fetch(userUrl)
+            .then(res => res.json())
+            .then(user => {
+                if (!user) {
+                    alert(`❌ El usuario '${cleanName}' no existe. Presiona 'CREAR CUENTA'.`);
+                } else if (user.password !== password.trim()) {
+                    alert("❌ Contraseña incorrecta. Inténtalo de nuevo.");
+                } else {
+                    saveData = {
+                        ...saveData,
+                        ...user,
+                        isLoggedIn: true
+                    };
+                    saveGame();
+                    alert(`👋 ¡Bienvenido de nuevo, ${cleanName}!`);
+                    gameState = "MENU";
+                }
+            }).catch(() => alert("❌ Error al conectar con el servidor."));
+    }
+
+    function handleLogout() {
+        if (confirm("¿Seguro que quieres cerrar sesión?")) {
+            saveData.isLoggedIn = false;
+            saveGame();
+            gameState = "LOGIN_MENU";
+        }
+    }
+
+    function syncUserDataToFirebase() {
+        if (!saveData.playerName) return;
+        const cleanName = sanitizeName(saveData.playerName);
+        const userUrl = `${FIREBASE_BASE_URL}/${cleanName}.json`;
+
+        fetch(userUrl)
+            .then(res => res.json())
+            .then(remoteData => {
+                if (remoteData) {
+                    const updatedUser = {
+                        ...remoteData,
+                        coins: saveData.coins,
+                        highScore: saveData.highScore,
+                        rankedScore: saveData.rankedScore,
+                        selectedSkin: saveData.selectedSkin,
+                        unlockedSkins: saveData.unlockedSkins,
+                        selectedArena: saveData.selectedArena,
+                        unlockedArenas: saveData.unlockedArenas,
+                        stats: saveData.stats
+                    };
+
+                    fetch(userUrl, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(updatedUser)
+                    });
+                }
+            });
+    }
+
+    function openLootbox() {
+        if (saveData.coins < 40) {
+            alert("❌ Necesitas 40🪙 para abrir una Caja Misteriosa.");
+            return;
+        }
+        saveData.coins -= 40;
+        const rand = Math.random() * 100;
+        let chosenRarity = "COMÚN";
+        if (rand < 1) chosenRarity = "LEGENDARIA";
+        else if (rand < 5) chosenRarity = "DORADA";
+        else if (rand < 15) chosenRarity = "ÉPICA";
+        else if (rand < 40) chosenRarity = "RARA";
+
+        const pool = SKINS.filter(s => s.rarity === chosenRarity);
+        const prize = pool[Math.floor(Math.random() * pool.length)] || SKINS[0];
+
+        if (!saveData.unlockedSkins.includes(prize.color)) {
+            saveData.unlockedSkins.push(prize.color);
+            alert(`🎉 ¡TE HA TOCADO UNA SKIN ${prize.rarity}!\nDesbloqueaste: ${prize.name}`);
+        } else {
+            saveData.coins += 20;
+            alert(`📦 Te tocó una skin repetida (${prize.name}).\n¡Recibiste 20🪙 de reembolso!`);
+        }
+        saveGame();
     }
 
     function initGame(rankedMode = false) {
         initAudio();
         isRanked = rankedMode;
         score = 0;
+        sessionCoins = 0;
         const currentArena = ARENAS[saveData.selectedArena];
         speed = (4 * currentArena.speedMult) * (isRanked ? 1.3 : 1.0);
         player.y = height / 2;
@@ -190,89 +377,70 @@
         player.shield = false;
         player.magnet = 0;
         player.slowmo = 0;
-        
+
         obstacles = [];
         powerups = [];
-        
+        particles = [];
+
+        saveData.stats.totalGames++;
+        saveGame();
+
         spawnObstacle(width + 100);
         spawnObstacle(width + 300);
 
         gameState = "PLAYING";
+        startMusic();
     }
 
     function spawnObstacle(xPos) {
         const topHeight = Math.random() * (height - gapSize - 120) + 60;
-        const isMoving = Math.random() < 0.35;
         obstacles.push({
-            x: xPos,
-            top: topHeight,
-            bottom: topHeight + gapSize,
-            width: 40,
-            passed: false,
-            moving: isMoving,
-            moveDir: 1,
-            offsetY: 0
+            x: xPos, top: topHeight, bottom: topHeight + gapSize,
+            width: 40, passed: false, moving: Math.random() < 0.35,
+            moveDir: 1, offsetY: 0
         });
 
-        if (Math.random() < 0.20) {
+        if (Math.random() < 0.22) {
             const types = ["shield", "magnet", "slowmo"];
             powerups.push({
-                x: xPos + 100,
-                y: topHeight + gapSize / 2,
+                x: xPos + 100, y: topHeight + gapSize / 2,
                 type: types[Math.floor(Math.random() * types.length)],
-                size: 12,
-                taken: false
+                size: 12, taken: false
             });
         }
     }
 
-    // --- CONEXIÓN FIREBASE SIN DUPLICADOS (PUT) ---
     function fetchLeaderboard() {
         fetch(`${FIREBASE_BASE_URL}.json`)
             .then(res => res.json())
             .then(data => {
                 if (data) {
-                    globalLeaderboard = Object.values(data)
-                        .filter(item => item && item.name && item.score !== undefined)
+                    const scores = [];
+                    Object.values(data).forEach(u => {
+                        if (u && u.playerName && u.rankedScore !== undefined) {
+                            scores.push({ name: u.playerName, score: u.rankedScore });
+                        }
+                    });
+                    globalLeaderboard = scores
                         .sort((a, b) => b.score - a.score)
                         .slice(0, 10);
                 }
             }).catch(e => console.log(e));
     }
 
-    function postScoreToFirebase(name, val) {
-        const cleanName = name.replace(/[\.\#\$\[\]]/g, "_");
-        const playerUrl = `${FIREBASE_BASE_URL}/${cleanName}.json`;
-
-        fetch(playerUrl)
-            .then(res => res.json())
-            .then(existingData => {
-                if (!existingData || val > existingData.score) {
-                    const record = { name: name, score: val, date: Date.now() };
-                    fetch(playerUrl, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(record)
-                    })
-                    .then(() => fetchLeaderboard())
-                    .catch(e => console.log(e));
-                }
-            })
-            .catch(e => console.log(e));
-    }
-
     function claimDailyReward() {
         const now = Date.now();
-        if (now - saveData.lastDailyReward >= 86400000) { 
+        if (now - saveData.lastDailyReward >= 86400000) {
             saveData.coins += 100;
+            saveData.stats.totalCoinsEarned += 100;
             saveData.lastDailyReward = now;
             saveGame();
             playSound("coin");
-            alert("🎁 ¡Has reclamado 100 Monedas de Regalo Diario!");
+            alert("🎁 ¡Reclamaste 100 Monedas de Regalo!");
         }
     }
 
-    function isInsideBtn(x, y, btnY, btnHeight = 38, btnWidth = width - 60, btnX = 30) {
+    function isInsideBtn(x, y, btnY, btnHeight = 36, btnWidth = width - 60, btnX = 30) {
         return x >= btnX && x <= btnX + btnWidth && y >= btnY && y <= btnY + btnHeight;
     }
 
@@ -284,19 +452,30 @@
         const clickX = clientX - rect.left;
         const clickY = clientY - rect.top;
 
-        if (gameState === "MENU") {
-            if (isInsideBtn(clickX, clickY, 215)) initGame(false);
-            else if (isInsideBtn(clickX, clickY, 260)) initGame(true);
-            else if (isInsideBtn(clickX, clickY, 305)) gameState = "SHOP";
-            else if (isInsideBtn(clickX, clickY, 350)) gameState = "ARENAS";
-            else if (isInsideBtn(clickX, clickY, 395)) { fetchLeaderboard(); gameState = "LEADERBOARD"; }
-            else if (isInsideBtn(clickX, clickY, 440)) changePlayerName();
-            else if (isInsideBtn(clickX, clickY, 485)) claimDailyReward();
-        } 
+        if (clickX >= width - 45 && clickY <= 45) {
+            toggleAudio();
+            return;
+        }
+
+        if (gameState === "LOGIN_MENU") {
+            if (isInsideBtn(clickX, clickY, 260, 48)) handleLogin();
+            else if (isInsideBtn(clickX, clickY, 320, 48)) handleRegister();
+        }
+        else if (gameState === "MENU") {
+            if (isInsideBtn(clickX, clickY, 110)) initGame(false);
+            else if (isInsideBtn(clickX, clickY, 155)) initGame(true);
+            else if (isInsideBtn(clickX, clickY, 200)) gameState = "SHOP";
+            else if (isInsideBtn(clickX, clickY, 245)) gameState = "ARENAS";
+            else if (isInsideBtn(clickX, clickY, 290)) gameState = "QUESTS";
+            else if (isInsideBtn(clickX, clickY, 335)) { fetchLeaderboard(); gameState = "LEADERBOARD"; }
+            else if (isInsideBtn(clickX, clickY, 380)) gameState = "PROFILE";
+            else if (isInsideBtn(clickX, clickY, 425)) claimDailyReward();
+            else if (isInsideBtn(clickX, clickY, 470)) handleLogout();
+        }
         else if (gameState === "SHOP") {
-            let startY = 135;
+            let startY = 120;
             SKINS.forEach((skin) => {
-                if (isInsideBtn(clickX, clickY, startY, 40)) {
+                if (isInsideBtn(clickX, clickY, startY, 36)) {
                     if (saveData.unlockedSkins.includes(skin.color)) {
                         saveData.selectedSkin = skin.color;
                     } else if (saveData.coins >= skin.cost) {
@@ -306,15 +485,16 @@
                     }
                     saveGame();
                 }
-                startY += 48;
+                startY += 42;
             });
+            if (isInsideBtn(clickX, clickY, 470)) openLootbox();
             if (isInsideBtn(clickX, clickY, 520)) gameState = "MENU";
         }
         else if (gameState === "ARENAS") {
-            let startY = 155;
+            let startY = 150;
             Object.keys(ARENAS).forEach((key) => {
                 const arena = ARENAS[key];
-                if (isInsideBtn(clickX, clickY, startY, 50)) {
+                if (isInsideBtn(clickX, clickY, startY, 45)) {
                     if (saveData.unlockedArenas.includes(key)) {
                         saveData.selectedArena = key;
                     } else if (saveData.coins >= arena.cost) {
@@ -324,20 +504,20 @@
                     }
                     saveGame();
                 }
-                startY += 65;
+                startY += 60;
             });
             if (isInsideBtn(clickX, clickY, 520)) gameState = "MENU";
         }
-        else if (gameState === "LEADERBOARD") {
+        else if (gameState === "QUESTS" || gameState === "LEADERBOARD" || gameState === "PROFILE") {
             if (isInsideBtn(clickX, clickY, 520)) gameState = "MENU";
         }
         else if (gameState === "PLAYING") {
             player.direction *= -1;
             playSound("jump");
-        } 
+        }
         else if (gameState === "GAMEOVER") {
-            if (isInsideBtn(clickX, clickY, 380, 50)) initGame(isRanked);
-            else if (isInsideBtn(clickX, clickY, 445, 50)) gameState = "MENU";
+            if (isInsideBtn(clickX, clickY, 380, 48)) initGame(isRanked);
+            else if (isInsideBtn(clickX, clickY, 440, 48)) gameState = "MENU";
         }
     }
 
@@ -360,25 +540,26 @@
             for (let p of powerups) {
                 if (!p.taken) {
                     p.x -= currentSpeed;
-                    if (player.magnet > 0) {
-                        p.y += (player.y - p.y) * 0.1;
-                    }
+                    if (player.magnet > 0) p.y += (player.y - p.y) * 0.12;
 
-                    const dist = Math.hypot(player.x - p.x, player.y - p.y);
-                    if (dist < player.size + p.size) {
+                    if (Math.hypot(player.x - p.x, player.y - p.y) < player.size + p.size) {
                         p.taken = true;
                         playSound("powerup");
                         if (p.type === "shield") player.shield = true;
                         if (p.type === "magnet") player.magnet = 300;
                         if (p.type === "slowmo") player.slowmo = 250;
+
+                        if (!saveData.quests.q3 && p.type === "shield") {
+                            saveData.quests.q3 = true;
+                            saveData.coins += 40;
+                            saveGame();
+                        }
                     }
                 }
             }
 
-            for (let i = 0; i < obstacles.length; i++) {
-                let obs = obstacles[i];
+            for (let obs of obstacles) {
                 obs.x -= currentSpeed;
-
                 if (obs.moving) {
                     obs.offsetY += obs.moveDir * 1.5;
                     if (Math.abs(obs.offsetY) > 35) obs.moveDir *= -1;
@@ -387,27 +568,37 @@
                 if (!obs.passed && obs.x < player.x) {
                     obs.passed = true;
                     score += isRanked ? 2 : 1;
-                    
-                    saveData.coins += 1; 
+                    sessionCoins += 1;
+                    saveData.coins += 1;
+                    saveData.stats.totalObstacles++;
+                    saveData.stats.totalCoinsEarned++;
                     playSound("coin");
 
-                    if (!isRanked && score > saveData.highScore) saveData.highScore = score;
-                    if (isRanked && score > saveData.rankedScore) {
-                        saveData.rankedScore = score;
-                        postScoreToFirebase(saveData.playerName, saveData.rankedScore);
+                    if (!saveData.quests.q1 && sessionCoins >= 15) {
+                        saveData.quests.q1 = true;
+                        saveData.coins += 30;
                     }
+                    if (!saveData.quests.q2 && isRanked && score >= 10) {
+                        saveData.quests.q2 = true;
+                        saveData.coins += 50;
+                    }
+
+                    if (!isRanked && score > saveData.highScore) saveData.highScore = score;
+                    if (isRanked && score > saveData.rankedScore) saveData.rankedScore = score;
+
                     saveGame();
                     speed += 0.08;
                 }
 
-                const topEffective = obs.top + obs.offsetY;
-                const bottomEffective = obs.bottom + obs.offsetY;
+                const topEff = obs.top + obs.offsetY;
+                const botEff = obs.bottom + obs.offsetY;
 
                 if (player.x + player.size > obs.x && player.x - player.size < obs.x + obs.width) {
-                    if (player.y - player.size < topEffective || player.y + player.size > bottomEffective) {
+                    if (player.y - player.size < topEff || player.y + player.size > botEff) {
                         if (player.shield) {
                             player.shield = false;
                             obs.x = -100;
+                            createExplosion(player.x, player.y, "#00ffff");
                             playSound("powerup");
                         } else {
                             handleDeath();
@@ -416,23 +607,26 @@
                 }
             }
 
-            if (obstacles.length > 0 && obstacles[obstacles.length - 1].x < width - 180) {
-                spawnObstacle(width + 50);
-            }
-
-            if (obstacles.length > 0 && obstacles[0].x < -60) {
-                obstacles.shift();
-            }
+            if (obstacles.length > 0 && obstacles[obstacles.length - 1].x < width - 180) spawnObstacle(width + 50);
+            if (obstacles.length > 0 && obstacles[0].x < -60) obstacles.shift();
         }
+
+        particles.forEach((p, idx) => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life -= 0.03;
+            if (p.life <= 0) particles.splice(idx, 1);
+        });
     }
 
     function handleDeath() {
+        createExplosion(player.x, player.y, saveData.selectedSkin);
         playSound("gameover");
+        stopMusic();
         gameState = "GAMEOVER";
         saveGame();
     }
 
-    // --- DIBUJO DE INTERFAZ REDONDEADA ---
     function drawRoundedRect(x, y, w, h, r) {
         ctx.beginPath();
         ctx.moveTo(x + r, y);
@@ -443,129 +637,160 @@
         ctx.closePath();
     }
 
-    function drawButtonCenter(text, y, bgColor, textColor = "#fff", h = 38, glowColor = null) {
+    function drawButtonCenter(text, y, bgColor, textColor = "#fff", h = 34, glowColor = null) {
         ctx.save();
         if (glowColor) {
             ctx.shadowColor = glowColor;
             ctx.shadowBlur = 10;
         }
         ctx.fillStyle = bgColor;
-        drawRoundedRect(30, y, width - 60, h, 12);
+        drawRoundedRect(30, y, width - 60, h, 10);
         ctx.fill();
-
         ctx.strokeStyle = "rgba(255,255,255,0.2)";
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.2;
         ctx.stroke();
         ctx.restore();
 
         ctx.textAlign = "center";
         ctx.fillStyle = textColor;
-        ctx.font = "bold 12px 'Courier New'";
+        ctx.font = "bold 11px 'Courier New'";
         ctx.fillText(text, width / 2, y + (h / 2) + 4);
     }
 
-    function drawButtonSplit(leftText, rightText, y, bgColor, textColor = "#fff", h = 38) {
+    function drawButtonSplit(leftText, rightText, y, bgColor, textColor = "#fff", h = 34) {
         ctx.save();
         ctx.fillStyle = bgColor;
-        drawRoundedRect(30, y, width - 60, h, 12);
+        drawRoundedRect(30, y, width - 60, h, 10);
         ctx.fill();
-
         ctx.strokeStyle = "rgba(255,255,255,0.15)";
-        ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.restore();
 
         ctx.fillStyle = textColor;
-        ctx.font = "bold 11px 'Courier New'";
-
+        ctx.font = "bold 10px 'Courier New'";
         ctx.textAlign = "left";
-        ctx.fillText(leftText, 45, y + (h / 2) + 4);
-
+        ctx.fillText(leftText, 42, y + (h / 2) + 4);
         ctx.textAlign = "right";
-        ctx.fillText(rightText, width - 45, y + (h / 2) + 4);
+        ctx.fillText(rightText, width - 42, y + (h / 2) + 4);
     }
 
-    // --- RENDERIZADO PRINCIPAL ---
     function draw() {
         const activeArena = ARENAS[saveData.selectedArena];
         ctx.fillStyle = activeArena.bg;
         ctx.fillRect(0, 0, width, height);
 
-        if (gameState === "MENU") {
+        // Icono de Mute
+        ctx.fillStyle = "#fff";
+        ctx.font = "16px 'Courier New'";
+        ctx.textAlign = "right";
+        ctx.fillText(saveData.audioEnabled ? "🔊" : "🔇", width - 15, 30);
+
+        if (gameState === "LOGIN_MENU") {
             ctx.textAlign = "center";
             ctx.fillStyle = "#ff0055";
             ctx.font = "bold 16px 'Courier New'";
-            ctx.fillText("VERSO GAMES", width / 2, 38);
+            ctx.fillText("VERSO GAMES", width / 2, 80);
 
-            ctx.fillStyle = saveData.selectedSkin;
-            ctx.font = "bold 28px 'Courier New'";
-            ctx.shadowColor = saveData.selectedSkin;
-            ctx.shadowBlur = 15;
-            ctx.fillText("ECHO SHIFT ULTRA", width / 2, 70);
-            ctx.shadowBlur = 0;
+            ctx.fillStyle = "#00ffff";
+            ctx.font = "bold 24px 'Courier New'";
+            ctx.fillText("ECHO SHIFT", width / 2, 120);
 
-            ctx.fillStyle = "rgba(255,255,255,0.04)";
-            drawRoundedRect(30, 88, width - 60, 110, 16);
-            ctx.fill();
-            ctx.strokeStyle = "rgba(255,255,255,0.1)";
-            ctx.stroke();
-
-            ctx.fillStyle = "#ffd700";
-            ctx.font = "bold 13px 'Courier New'";
-            ctx.fillText("👤 " + saveData.playerName, width / 2, 112);
-            
             ctx.fillStyle = "#fff";
             ctx.font = "12px 'Courier New'";
-            ctx.fillText("🪙 MONEDAS: " + saveData.coins, width / 2, 134);
-            ctx.fillText("🏆 RÉCORD CASUAL: " + saveData.highScore, width / 2, 154);
-            ctx.fillStyle = "#00ffff";
-            ctx.fillText("🔥 RANKED: " + saveData.rankedScore + " (" + getRankName(saveData.rankedScore) + ")", width / 2, 176);
+            ctx.fillText("Inicia sesión o regístrate para jugar", width / 2, 160);
+            ctx.fillText("y proteger tu nombre de usuario.", width / 2, 180);
 
-            drawButtonCenter("▶ MODO CASUAL", 215, saveData.selectedSkin, "#000", 38, saveData.selectedSkin);
-            drawButtonCenter("🔥 MODO RANKED (x2 PTS)", 260, "#ff0055", "#fff", 38, "#ff0055");
-            drawButtonCenter("🎨 TIENDA DE SKINS", 305, "#12121a", "#fff", 38);
-            drawButtonCenter("🏟️ ARENAS DE JUEGO", 350, "#12121a", "#fff", 38);
-            drawButtonCenter("🌍 TOP MUNDIAL GLOBAL", 395, "#12121a", "#fff", 38);
-            drawButtonCenter("✏️ CAMBIAR NOMBRE", 440, "#12121a", "#00ffff", 38);
+            drawButtonCenter("🔑 INICIAR SESIÓN", 260, "#00ffff", "#000", 48);
+            drawButtonCenter("📝 CREAR CUENTA NUEVA", 320, "#ff0055", "#fff", 48);
+
+        } else if (gameState === "MENU") {
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ff0055";
+            ctx.font = "bold 14px 'Courier New'";
+            ctx.fillText("VERSO GAMES", width / 2, 40);
+
+            ctx.fillStyle = saveData.selectedSkin === "GALAXY" ? `hsl(${Date.now() / 10 % 360}, 100%, 60%)` : saveData.selectedSkin;
+            ctx.font = "bold 24px 'Courier New'";
+            ctx.fillText("ECHO SHIFT", width / 2, 72);
+
+            drawButtonCenter("▶ MODO CASUAL", 110, saveData.selectedSkin === "GALAXY" ? "#00ffff" : saveData.selectedSkin, "#000", 36);
+            drawButtonCenter("🔥 MODO RANKED (x2 PTS)", 155, "#ff0055", "#fff", 36);
+            drawButtonCenter("🎨 TIENDA DE SKINS", 200, "#12121a", "#fff", 36);
+            drawButtonCenter("🏟️ ARENAS DE JUEGO", 245, "#12121a", "#fff", 36);
+            drawButtonCenter("📜 MISIONES DIARIAS", 290, "#12121a", "#ffd700", 36);
+            drawButtonCenter("🌍 TOP MUNDIAL GLOBAL", 335, "#12121a", "#fff", 36);
+            drawButtonCenter("📊 PERFIL Y STATS", 380, "#12121a", "#00ff88", 36);
 
             const canClaim = (Date.now() - saveData.lastDailyReward >= 86400000);
-            drawButtonCenter(canClaim ? "🎁 RECLAMAR REGALO (100🪙)" : "⏳ REGALO DIARIO RECIBIDO", 485, canClaim ? "#00ff88" : "#1a1a20", canClaim ? "#000" : "#666", 38, canClaim ? "#00ff88" : null);
+            drawButtonCenter(canClaim ? "🎁 RECLAMAR REGALO (100🪙)" : "⏳ REGALO DIARIO RECIBIDO", 425, canClaim ? "#00ff88" : "#1a1a20", canClaim ? "#000" : "#666", 36);
+            drawButtonCenter("🚪 CERRAR SESIÓN", 470, "#222", "#ff5555", 36);
 
         } else if (gameState === "SHOP") {
             ctx.textAlign = "center";
             ctx.fillStyle = "#fff";
-            ctx.font = "bold 20px 'Courier New'";
-            ctx.fillText("TIENDA DE SKINS", width / 2, 50);
-            ctx.font = "13px 'Courier New'";
-            ctx.fillText("🪙 TUS MONEDAS: " + saveData.coins, width / 2, 80);
+            ctx.font = "bold 18px 'Courier New'";
+            ctx.fillText("TIENDA DE SKINS", width / 2, 45);
+            ctx.font = "12px 'Courier New'";
+            ctx.fillText("🪙 TUS MONEDAS: " + saveData.coins, width / 2, 70);
 
-            let startY = 135;
+            let startY = 120;
             SKINS.forEach((skin) => {
                 const isUnlocked = saveData.unlockedSkins.includes(skin.color);
                 const isSelected = saveData.selectedSkin === skin.color;
                 let btnRight = isSelected ? "✔ EQUIPADO" : (isUnlocked ? "EQUIPAR" : skin.cost + " 🪙");
-                
-                drawButtonSplit(skin.name, btnRight, startY, isSelected ? skin.color : "#12121a", isSelected ? "#000" : "#fff", 40);
-                startY += 48;
+                drawButtonSplit(`[${skin.rarity}] ${skin.name}`, btnRight, startY, isSelected ? "#00ff88" : "#12121a", isSelected ? "#000" : "#fff", 36);
+                startY += 42;
             });
+
+            drawButtonCenter("📦 ABRIR CAJA MISTERIOSA (40 🪙)", 470, "#ff00ff", "#fff", 40);
+            drawButtonCenter("⬅ VOLVER AL MENÚ", 520, "#222");
+
+        } else if (gameState === "QUESTS") {
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ffd700";
+            ctx.font = "bold 18px 'Courier New'";
+            ctx.fillText("📜 MISIONES DIARIAS", width / 2, 50);
+
+            drawButtonSplit("Consigue 15🪙 en 1 partida", saveData.quests.q1 ? "✔ COMPLETADO" : "+30 🪙", 140, "#12121a", saveData.quests.q1 ? "#00ff88" : "#fff", 45);
+            drawButtonSplit("Llega a 10 Pts en Ranked", saveData.quests.q2 ? "✔ COMPLETADO" : "+50 🪙", 200, "#12121a", saveData.quests.q2 ? "#00ff88" : "#fff", 45);
+            drawButtonSplit("Activa un Escudo Neón", saveData.quests.q3 ? "✔ COMPLETADO" : "+40 🪙", 260, "#12121a", saveData.quests.q3 ? "#00ff88" : "#fff", 45);
+
+            drawButtonCenter("⬅ VOLVER AL MENÚ", 520, "#222");
+
+        } else if (gameState === "PROFILE") {
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#00ff88";
+            ctx.font = "bold 18px 'Courier New'";
+            ctx.fillText("📊 PERFIL Y ESTADÍSTICAS", width / 2, 50);
+
+            ctx.fillStyle = "rgba(255,255,255,0.04)";
+            drawRoundedRect(30, 90, width - 60, 360, 14);
+            ctx.fill();
+
+            ctx.fillStyle = "#fff";
+            ctx.font = "12px 'Courier New'";
+            ctx.fillText("👤 JUGADOR: " + saveData.playerName, width / 2, 130);
+            ctx.fillText("🎮 PARTIDAS JUGADAS: " + saveData.stats.totalGames, width / 2, 170);
+            ctx.fillText("🚧 OBSTÁCULOS ESQUIVADOS: " + saveData.stats.totalObstacles, width / 2, 210);
+            ctx.fillText("🪙 MONEDAS TOTALES GANADAS: " + saveData.stats.totalCoinsEarned, width / 2, 250);
+            ctx.fillText("🎨 SKINS DESBLOQUEADAS: " + saveData.unlockedSkins.length + " / " + SKINS.length, width / 2, 290);
 
             drawButtonCenter("⬅ VOLVER AL MENÚ", 520, "#222");
 
         } else if (gameState === "ARENAS") {
             ctx.textAlign = "center";
             ctx.fillStyle = "#fff";
-            ctx.font = "bold 20px 'Courier New'";
-            ctx.fillText("SELECCIÓN DE ARENAS", width / 2, 55);
+            ctx.font = "bold 18px 'Courier New'";
+            ctx.fillText("ARENAS DE JUEGO", width / 2, 50);
 
-            let startY = 155;
+            let startY = 150;
             Object.keys(ARENAS).forEach((key) => {
                 const arena = ARENAS[key];
                 const isUnlocked = saveData.unlockedArenas.includes(key);
                 const isSelected = saveData.selectedArena === key;
                 let btnRight = isSelected ? "✔ ACTIVA" : (isUnlocked ? "ELEGIR" : arena.cost + " 🪙");
-
-                drawButtonSplit(arena.name + " (" + arena.desc + ")", btnRight, startY, isSelected ? arena.obsColor : "#12121a", "#fff", 50);
-                startY += 65;
+                drawButtonSplit(arena.name + " (" + arena.desc + ")", btnRight, startY, isSelected ? arena.obsColor : "#12121a", "#fff", 45);
+                startY += 60;
             });
 
             drawButtonCenter("⬅ VOLVER AL MENÚ", 520, "#222");
@@ -573,24 +798,22 @@
         } else if (gameState === "LEADERBOARD") {
             ctx.textAlign = "center";
             ctx.fillStyle = "#00ffff";
-            ctx.font = "bold 20px 'Courier New'";
-            ctx.fillText("🌍 TOP 10 MUNDIAL", width / 2, 48);
+            ctx.font = "bold 18px 'Courier New'";
+            ctx.fillText("🌍 TOP 10 MUNDIAL", width / 2, 45);
 
             ctx.fillStyle = "rgba(255,255,255,0.04)";
-            drawRoundedRect(25, 75, width - 50, 420, 16);
+            drawRoundedRect(25, 70, width - 50, 420, 14);
             ctx.fill();
-            ctx.strokeStyle = "rgba(255,255,255,0.1)";
-            ctx.stroke();
 
             if (globalLeaderboard.length === 0) {
                 ctx.fillStyle = "#aaa";
-                ctx.font = "13px 'Courier New'";
-                ctx.fillText("Cargando datos de Firebase...", width / 2, 200);
+                ctx.font = "12px 'Courier New'";
+                ctx.fillText("Cargando datos...", width / 2, 200);
             } else {
-                let startY = 108;
+                let startY = 100;
                 globalLeaderboard.forEach((item, index) => {
                     ctx.fillStyle = index === 0 ? "#ffd700" : (index === 1 ? "#c0c0c0" : (index === 2 ? "#cd7f32" : "#fff"));
-                    ctx.font = "bold 13px 'Courier New'";
+                    ctx.font = "bold 12px 'Courier New'";
                     ctx.textAlign = "left";
                     ctx.fillText((index + 1) + ". " + item.name, 40, startY);
                     ctx.textAlign = "right";
@@ -602,6 +825,13 @@
             drawButtonCenter("⬅ VOLVER AL MENÚ", 520, "#222");
 
         } else if (gameState === "PLAYING" || gameState === "GAMEOVER") {
+            particles.forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+                ctx.globalAlpha = 1.0;
+            });
+
             for (let p of powerups) {
                 if (!p.taken) {
                     ctx.fillStyle = p.type === "shield" ? "#00ffff" : (p.type === "magnet" ? "#ff00ff" : "#ffff00");
@@ -616,62 +846,44 @@
                 ctx.lineWidth = 2;
                 const topEff = obs.top + obs.offsetY;
                 const botEff = obs.bottom + obs.offsetY;
-
-                drawRoundedRect(obs.x, -10, obs.width, topEff + 10, 8);
+                drawRoundedRect(obs.x, -10, obs.width, topEff + 10, 6);
                 ctx.stroke();
-
-                drawRoundedRect(obs.x, botEff, obs.width, height - botEff + 10, 8);
+                drawRoundedRect(obs.x, botEff, obs.width, height - botEff + 10, 6);
                 ctx.stroke();
             }
 
-            ctx.fillStyle = saveData.selectedSkin;
-            ctx.shadowBlur = player.shield ? 25 : 12;
-            ctx.shadowColor = player.shield ? "#00ffff" : saveData.selectedSkin;
-            
-            ctx.beginPath();
-            ctx.moveTo(player.x, player.y - player.size);
-            ctx.lineTo(player.x + player.size, player.y);
-            ctx.lineTo(player.x, player.y + player.size);
-            ctx.lineTo(player.x - player.size, player.y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.shadowBlur = 0;
+            if (gameState === "PLAYING") {
+                ctx.fillStyle = saveData.selectedSkin === "GALAXY" ? `hsl(${Date.now() / 5 % 360}, 100%, 50%)` : saveData.selectedSkin;
+                ctx.beginPath();
+                ctx.moveTo(player.x, player.y - player.size);
+                ctx.lineTo(player.x + player.size, player.y);
+                ctx.lineTo(player.x, player.y + player.size);
+                ctx.lineTo(player.x - player.size, player.y);
+                ctx.closePath();
+                ctx.fill();
+            }
 
             ctx.textAlign = "center";
             ctx.fillStyle = "#fff";
-            ctx.font = "bold 32px 'Courier New'";
+            ctx.font = "bold 30px 'Courier New'";
             ctx.fillText(score, width / 2, 45);
-
-            if (isRanked) {
-                ctx.fillStyle = "#ff0055";
-                ctx.font = "bold 12px 'Courier New'";
-                ctx.fillText("🔥 RANKED " + getRankName(score), width / 2, 70);
-            }
-
-            let hudX = 40;
-            if (player.shield) { ctx.fillStyle = "#00ffff"; ctx.fillText("🛡️", hudX, 45); hudX += 25; }
-            if (player.magnet > 0) { ctx.fillStyle = "#ff00ff"; ctx.fillText("🧲", hudX, 45); hudX += 25; }
-            if (player.slowmo > 0) { ctx.fillStyle = "#ffff00"; ctx.fillText("⚡", hudX, 45); }
 
             if (gameState === "GAMEOVER") {
                 ctx.fillStyle = "rgba(5, 5, 8, 0.92)";
                 ctx.fillRect(0, 0, width, height);
 
                 ctx.fillStyle = "#ff0055";
-                ctx.font = "bold 28px 'Courier New'";
-                ctx.shadowColor = "#ff0055";
-                ctx.shadowBlur = 15;
+                ctx.font = "bold 26px 'Courier New'";
                 ctx.fillText("¡GAME OVER!", width / 2, 170);
-                ctx.shadowBlur = 0;
 
                 ctx.fillStyle = "#fff";
-                ctx.font = "14px 'Courier New'";
+                ctx.font = "12px 'Courier New'";
                 ctx.fillText("PUNTOS: " + score, width / 2, 220);
-                ctx.fillText("MONEDAS TOTALES: " + saveData.coins + " 🪙", width / 2, 250);
-                ctx.fillText("RÉCORD PERSONAL: " + (isRanked ? saveData.rankedScore : saveData.highScore), width / 2, 280);
+                ctx.fillText("MONEDAS CONSEGUIDAS: +" + sessionCoins + " 🪙", width / 2, 250);
+                ctx.fillText("RÉCORD: " + (isRanked ? saveData.rankedScore : saveData.highScore), width / 2, 280);
 
-                drawButtonCenter("🔄 JUGAR DE NUEVO", 380, saveData.selectedSkin, "#000", 50, saveData.selectedSkin);
-                drawButtonCenter("🏠 MENÚ PRINCIPAL", 445, "#12121a", "#fff", 50);
+                drawButtonCenter("🔄 JUGAR DE NUEVO", 380, saveData.selectedSkin === "GALAXY" ? "#00ffff" : saveData.selectedSkin, "#000", 48);
+                drawButtonCenter("🏠 MENÚ PRINCIPAL", 440, "#12121a", "#fff", 48);
             }
         }
     }
@@ -682,7 +894,6 @@
         requestAnimationFrame(loop);
     }
 
-    fetchLeaderboard();
     loop();
 </script>
 </body>
